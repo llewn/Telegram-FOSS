@@ -30,6 +30,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.ColorFilter;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
@@ -37,6 +38,7 @@ import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -72,6 +74,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.Interpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -396,6 +399,12 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean proxyItemVisible;
     private ActionBarMenuItem searchItem;
     private ActionBarMenuItem optionsItem;
+    private ActionBarMenuItem ghostItem;
+    private PulsingGhostDrawable ghostModeDrawable;
+    private ShimmerLogoDrawable titleLogoDrawable;
+    private ValueAnimator titleShimmerAnimator;
+    private Runnable titleShimmerRunnable;
+    private boolean titleShimmerDestroyed;
     private ActionBarMenuItem speedItem;
     private AnimatorSet speedAnimator;
     private ActionBarMenuItem doneItem;
@@ -454,6 +463,158 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private BackDrawable backDrawable;
 
     private Paint actionBarDefaultPaint = new Paint();
+    private float titleTouchStartX;
+    private float titleTouchStartY;
+
+    private class ShimmerLogoDrawable extends Drawable {
+        private final Drawable logo;
+        private final Paint shimmerPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final PorterDuffXfermode sourceAtop = new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP);
+        private float progress = -1f;
+
+        ShimmerLogoDrawable(Drawable logo) {
+            this.logo = logo.mutate();
+        }
+
+        void setProgress(float value) {
+            progress = value;
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            int saveCount = canvas.saveLayer(bounds.left, bounds.top, bounds.right, bounds.bottom, null);
+            logo.setBounds(bounds);
+            logo.draw(canvas);
+            if (progress >= 0f) {
+                float band = dp(10);
+                float left = bounds.left - band + progress * (bounds.width() + band * 2f);
+                shimmerPaint.setShader(new LinearGradient(
+                        left, bounds.top, left + band, bounds.top,
+                        new int[]{0x00ff6b9d, 0xaaffd0e4, 0xb0a855f7, 0x00a855f7},
+                        new float[]{0f, 0.34f, 0.66f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                shimmerPaint.setXfermode(sourceAtop);
+                canvas.drawRect(bounds, shimmerPaint);
+                shimmerPaint.setXfermode(null);
+                shimmerPaint.setShader(null);
+            }
+            canvas.restoreToCount(saveCount);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            logo.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            logo.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return logo.getOpacity();
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return logo.getIntrinsicWidth();
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return logo.getIntrinsicHeight();
+        }
+    }
+
+    private class PulsingGhostDrawable extends Drawable {
+        private final Drawable icon;
+        private final Paint pulsePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private ValueAnimator animator;
+        private boolean active;
+        private float pulse;
+
+        PulsingGhostDrawable(Context context, boolean enabled) {
+            icon = ContextCompat.getDrawable(context, R.drawable.ic_ghost).mutate();
+            pulsePaint.setStyle(Paint.Style.STROKE);
+            pulsePaint.setStrokeWidth(dp(1.4f));
+            setActive(enabled);
+        }
+
+        void setActive(boolean enabled) {
+            if (active == enabled) {
+                return;
+            }
+            active = enabled;
+            icon.setColorFilter(active ? new PorterDuffColorFilter(0xffff5c8d, PorterDuff.Mode.SRC_IN) : null);
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+            if (active) {
+                animator = ValueAnimator.ofFloat(0f, 1f);
+                animator.setDuration(900);
+                animator.setRepeatCount(ValueAnimator.INFINITE);
+                animator.setRepeatMode(ValueAnimator.REVERSE);
+                animator.addUpdateListener(valueAnimator -> {
+                    pulse = (float) valueAnimator.getAnimatedValue();
+                    invalidateSelf();
+                });
+                animator.start();
+            } else {
+                pulse = 0f;
+                invalidateSelf();
+            }
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            float centerX = bounds.exactCenterX();
+            float centerY = bounds.exactCenterY();
+            if (active) {
+                pulsePaint.setColor(ColorUtils.blendARGB(0xffff5c8d, 0xffa855f7, pulse));
+                pulsePaint.setAlpha((int) (90 + pulse * 90));
+                canvas.drawCircle(centerX, centerY, dp(13.5f + pulse), pulsePaint);
+            }
+            int iconSize = dp(24);
+            icon.setBounds(
+                    (int) centerX - iconSize / 2,
+                    (int) centerY - iconSize / 2,
+                    (int) centerX + iconSize / 2,
+                    (int) centerY + iconSize / 2
+            );
+            icon.draw(canvas);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            icon.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            icon.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return dp(24);
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return dp(24);
+        }
+    }
 
     private NumberTextView selectedDialogsCountTextView;
     private final ArrayList<View> actionModeViews = new ArrayList<>();
@@ -2872,6 +3033,24 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onFragmentDestroy() {
+        titleShimmerDestroyed = true;
+        if (titleShimmerRunnable != null && actionBar != null && actionBar.getTitleTextView() != null) {
+            actionBar.getTitleTextView().removeCallbacks(titleShimmerRunnable);
+            titleShimmerRunnable = null;
+        }
+        if (titleShimmerAnimator != null) {
+            titleShimmerAnimator.cancel();
+            titleShimmerAnimator = null;
+        }
+        if (actionBar != null && actionBar.getTitleTextView() != null) {
+            actionBar.getTitleTextView().getTextPaint().setShader(null);
+        }
+        if (titleLogoDrawable != null) {
+            titleLogoDrawable.setProgress(-1f);
+        }
+        if (ghostModeDrawable != null) {
+            ghostModeDrawable.setActive(false);
+        }
         super.onFragmentDestroy();
         if (searchString == null) {
             getNotificationCenter().removeObserver(this, NotificationCenter.dialogsNeedReload);
@@ -3004,6 +3183,68 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         return actionBar;
     }
 
+    private void switchAccountByTitleSwipe(float deltaX) {
+        if (!(getParentActivity() instanceof LaunchActivity)) {
+            return;
+        }
+        int direction = deltaX < 0 ? 1 : -1;
+        for (int step = 1; step < UserConfig.MAX_ACCOUNT_COUNT; step++) {
+            int account = (currentAccount + direction * step + UserConfig.MAX_ACCOUNT_COUNT) % UserConfig.MAX_ACCOUNT_COUNT;
+            if (UserConfig.getInstance(account).isClientActivated()) {
+                ((LaunchActivity) getParentActivity()).switchToAccount(account, true);
+                return;
+            }
+        }
+    }
+
+    private void startTitleShimmer(SimpleTextView titleView) {
+        titleShimmerDestroyed = false;
+        titleShimmerRunnable = () -> {
+            if (titleShimmerDestroyed) {
+                return;
+            }
+            if (titleView.getVisibility() != View.VISIBLE) {
+                titleView.postDelayed(titleShimmerRunnable, 1000);
+                return;
+            }
+            ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+            titleShimmerAnimator = animator;
+            animator.setDuration(1300);
+            animator.setInterpolator(new LinearInterpolator());
+            animator.addUpdateListener(valueAnimator -> {
+                float progress = (float) valueAnimator.getAnimatedValue();
+                float textWidth = titleView.getTextPaint().measureText(titleView.getText().toString());
+                float band = dp(34);
+                float left = -band + progress * (textWidth + band * 2f);
+                titleView.getTextPaint().setShader(new LinearGradient(
+                        left, 0, left + band, 0,
+                        new int[]{0xffff6b9d, 0xffff6b9d, 0xffffd0e4, 0xffa855f7, 0xffff6b9d, 0xffff6b9d},
+                        new float[]{0f, 0.2f, 0.42f, 0.58f, 0.8f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                titleView.invalidate();
+                titleLogoDrawable.setProgress(progress);
+            });
+            animator.addListener(new AnimatorListenerAdapter() {
+                @Override
+                public void onAnimationEnd(Animator animation) {
+                    if (titleShimmerAnimator != animator) {
+                        return;
+                    }
+                    titleShimmerAnimator = null;
+                    titleView.getTextPaint().setShader(null);
+                    titleView.invalidate();
+                    titleLogoDrawable.setProgress(-1f);
+                    if (!titleShimmerDestroyed) {
+                        titleView.postDelayed(titleShimmerRunnable, 3600);
+                    }
+                }
+            });
+            animator.start();
+        };
+        titleView.postDelayed(titleShimmerRunnable, 1500);
+    }
+
     @Override
     public View createView(final Context context) {
         searching = false;
@@ -3046,6 +3287,22 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             downloadsItem.addView(new DownloadProgressIcon(currentAccount, context));
             downloadsItem.setContentDescription(LocaleController.getString("DownloadsTabs", R.string.DownloadsTabs));
             downloadsItem.setVisibility(View.GONE);
+
+            ghostModeDrawable = new PulsingGhostDrawable(context, getMessagesController().isGhostModeEnabled());
+            ghostItem = menu.addItem(7, ghostModeDrawable);
+            ghostItem.setContentDescription(LocaleController.getString("GhostMode", R.string.GhostMode));
+            ghostItem.setOnClickListener(v -> {
+                boolean enabled = !getMessagesController().isGhostModeEnabled();
+                getMessagesController().setGhostModeEnabled(enabled);
+                ghostModeDrawable.setActive(enabled);
+                Toast.makeText(context, LocaleController.getString(enabled ? "GhostModeEnabled" : "GhostModeDisabled",
+                        enabled ? R.string.GhostModeEnabled : R.string.GhostModeDisabled), Toast.LENGTH_SHORT).show();
+            });
+            ghostItem.setOnLongClickListener(v -> {
+                getMessagesStorage().readAllDialogs(-1);
+                Toast.makeText(context, LocaleController.getString("MarkAllAsRead", R.string.MarkAllAsRead), Toast.LENGTH_SHORT).show();
+                return true;
+            });
 
             updatePasscodeButton();
             updateProxyButton(false, false);
@@ -3272,11 +3529,28 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             } else {
                 statusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(null, dp(26));
                 statusDrawable.center = true;
-                if (BuildVars.DEBUG_VERSION) {
-                    actionBar.setTitle(LocaleController.getString("AppNameBeta", R.string.AppNameBeta), statusDrawable);
-                } else {
-                    actionBar.setTitle(LocaleController.getString("AppName", R.string.AppName), statusDrawable);
-                }
+                actionBar.setTitle("Telegraphff", statusDrawable);
+                SimpleTextView titleView = actionBar.getTitleTextView();
+                titleView.setTextColor(0xffff6b9d);
+                titleLogoDrawable = new ShimmerLogoDrawable(context.getResources().getDrawable(R.drawable.custom_app_icon));
+                titleView.setLeftDrawable(titleLogoDrawable);
+                titleView.setDrawablePadding(dp(6));
+                startTitleShimmer(titleView);
+                titleView.setOnTouchListener((view, event) -> {
+                    if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                        titleTouchStartX = event.getX();
+                        titleTouchStartY = event.getY();
+                        return true;
+                    } else if (event.getAction() == MotionEvent.ACTION_UP) {
+                        float deltaX = event.getX() - titleTouchStartX;
+                        float deltaY = event.getY() - titleTouchStartY;
+                        if (Math.abs(deltaX) > dp(48) && Math.abs(deltaX) > Math.abs(deltaY) * 1.5f) {
+                            switchAccountByTitleSwipe(deltaX);
+                        }
+                        return true;
+                    }
+                    return true;
+                });
                 updateStatus(UserConfig.getInstance(currentAccount).getCurrentUser(), false);
             }
             if (folderId == 0) {

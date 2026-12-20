@@ -631,6 +631,7 @@ public class MessagesController extends BaseController implements NotificationCe
     private SharedPreferences emojiPreferences;
 
     public volatile boolean ignoreSetOnline;
+    private volatile boolean ghostModeEnabled;
     public boolean premiumLocked;
     public int transcribeButtonPressed;
     public boolean starsLocked;
@@ -1347,6 +1348,32 @@ public class MessagesController extends BaseController implements NotificationCe
         return getInstance(0).emojiPreferences;
     }
 
+    public boolean isGhostModeEnabled() {
+        return ghostModeEnabled;
+    }
+
+    public void setGhostModeEnabled(boolean enabled) {
+        if (ghostModeEnabled == enabled) {
+            return;
+        }
+        ghostModeEnabled = enabled;
+        mainPreferences.edit().putBoolean("ghostMode", enabled).apply();
+        if (enabled) {
+            Utilities.stageQueue.postRunnable(() -> {
+                if (statusRequest != 0) {
+                    getConnectionsManager().cancelRequest(statusRequest, true);
+                    statusRequest = 0;
+                }
+                statusSettingState = 0;
+                offlineSent = false;
+                readTasks.clear();
+                readTasksMap.clear();
+                repliesReadTasks.clear();
+                threadsReadTasksMap.clear();
+            });
+        }
+    }
+
     public MessagesController(int num) {
         super(num);
         ImageLoader.getInstance();
@@ -1372,6 +1399,7 @@ public class MessagesController extends BaseController implements NotificationCe
             mainPreferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig" + currentAccount, Activity.MODE_PRIVATE);
             emojiPreferences = ApplicationLoader.applicationContext.getSharedPreferences("emoji" + currentAccount, Activity.MODE_PRIVATE);
         }
+        ghostModeEnabled = mainPreferences.getBoolean("ghostMode", false);
         long time = System.currentTimeMillis();
 
         remoteConfigLoaded = mainPreferences.getBoolean("remoteConfigLoaded", false);
@@ -9002,7 +9030,7 @@ public class MessagesController extends BaseController implements NotificationCe
         checkReadTasks();
 
         if (getUserConfig().isClientActivated()) {
-            if (!ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {
+            if (!ghostModeEnabled && !ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue) {
                 if (ApplicationLoader.mainInterfacePausedStageQueueTime != 0 && Math.abs(ApplicationLoader.mainInterfacePausedStageQueueTime - System.currentTimeMillis()) > 1000) {
                     if (statusSettingState != 1 && (lastStatusUpdateTime == 0 || Math.abs(System.currentTimeMillis() - lastStatusUpdateTime) >= 55000 || offlineSent)) {
                         statusSettingState = 1;
@@ -9027,7 +9055,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         });
                     }
                 }
-            } else if (statusSettingState != 2 && !offlineSent && Math.abs(System.currentTimeMillis() - getConnectionsManager().getPauseTime()) >= 2000) {
+            } else if (!ghostModeEnabled && statusSettingState != 2 && !offlineSent && Math.abs(System.currentTimeMillis() - getConnectionsManager().getPauseTime()) >= 2000) {
                 statusSettingState = 2;
                 if (statusRequest != 0) {
                     getConnectionsManager().cancelRequest(statusRequest, true);
@@ -9830,7 +9858,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean sendTyping(long dialogId, long threadMsgId, int action, String emojicon, int classGuid) {
-        if (action < 0 || action >= sendingTypings.length || dialogId == 0) {
+        if (ghostModeEnabled || action < 0 || action >= sendingTypings.length || dialogId == 0) {
             return false;
         }
         final long selfId = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
@@ -12716,7 +12744,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMessageContentAsRead(MessageObject messageObject) {
-        if (messageObject.scheduled) {
+        if (ghostModeEnabled || messageObject.scheduled) {
             return;
         }
         ArrayList<Integer> arrayList = new ArrayList<>();
@@ -12754,6 +12782,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMentionMessageAsRead(int mid, long channelId, long did) {
+        if (ghostModeEnabled) {
+            return;
+        }
         getMessagesStorage().markMentionMessageAsRead(-channelId, mid, did);
         if (channelId != 0) {
             TLRPC.TL_channels_readMessageContents req = new TLRPC.TL_channels_readMessageContents();
@@ -12802,7 +12833,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMessageAsRead2(long dialogId, int mid, TLRPC.InputChannel inputChannel, int ttl, long taskId, boolean createDeleteTask) {
-        if (mid == 0 || ttl < 0) {
+        if (ghostModeEnabled || mid == 0 || ttl < 0) {
             return;
         }
         if (DialogObject.isChatDialog(dialogId) && inputChannel == null) {
@@ -12859,7 +12890,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markMessageAsRead(long dialogId, long randomId, int ttl) {
-        if (randomId == 0 || dialogId == 0 || ttl <= 0 && ttl != Integer.MIN_VALUE) {
+        if (ghostModeEnabled || randomId == 0 || dialogId == 0 || ttl <= 0 && ttl != Integer.MIN_VALUE) {
             return;
         }
         if (!DialogObject.isEncryptedDialog(dialogId)) {
@@ -12879,6 +12910,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void completeReadTask(ReadTask task) {
+        if (ghostModeEnabled) {
+            return;
+        }
         if (task.replyId != 0) {
             TLRPC.TL_messages_readDiscussion req = new TLRPC.TL_messages_readDiscussion();
             req.msg_id = (int) task.replyId;
@@ -12925,6 +12959,13 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private void checkReadTasks() {
+        if (ghostModeEnabled) {
+            readTasks.clear();
+            readTasksMap.clear();
+            repliesReadTasks.clear();
+            threadsReadTasksMap.clear();
+            return;
+        }
         long time = SystemClock.elapsedRealtime();
         for (int a = 0, size = readTasks.size(); a < size; a++) {
             ReadTask task = readTasks.get(a);
@@ -12951,7 +12992,13 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void markDialogAsReadNow(long dialogId, long replyId) {
+        if (ghostModeEnabled) {
+            return;
+        }
         Utilities.stageQueue.postRunnable(() -> {
+            if (ghostModeEnabled) {
+                return;
+            }
             if (replyId != 0) {
                 String key = dialogId + "_" + replyId;
                 ReadTask currentReadTask = threadsReadTasksMap.get(key);

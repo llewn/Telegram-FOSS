@@ -5,6 +5,9 @@ on:
     branches:
       - master
       - main
+  pull_request:
+    branches:
+      - master
   workflow_dispatch:
 
 permissions:
@@ -105,6 +108,7 @@ jobs:
           path: Telegraphff.apk
 
       - name: Publish GitHub release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest

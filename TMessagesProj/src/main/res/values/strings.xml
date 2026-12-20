@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="AppName">Telegraphff</string>
+    <string name="AppName">Telegram</string>
     <string name="AppNameBeta">Telegram Beta</string>
     <string name="LanguageName">English</string>
     <string name="English">English</string>
@@ -304,6 +304,9 @@
     <string name="MarkAsUnread">Mark as unread</string>
     <string name="MarkAsRead">Mark as read</string>
     <string name="MarkAllAsRead">Mark all as read</string>
+    <string name="GhostMode">Ghost mode</string>
+    <string name="GhostModeEnabled">Ghost mode enabled</string>
+    <string name="GhostModeDisabled">Ghost mode disabled</string>
     <string name="HideAboveTheList">Hide above the list</string>
     <string name="PinInTheList">Pin in the list</string>
     <string name="Quote">Quote</string>

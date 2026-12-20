@@ -842,7 +842,7 @@ public class LocationController extends BaseController implements NotificationCe
             return;
         }
         ArrayList<TLRPC.Message> messages = locationsCache.get(dialogId);
-        if (messages == null || messages.isEmpty()) {
+        if (messages == null || messages.isEmpty() || getMessagesController().isGhostModeEnabled()) {
             return;
         }
         Integer date = lastReadLocationTime.get(dialogId);

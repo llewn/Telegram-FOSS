@@ -9,6 +9,7 @@
 package org.telegram.ui.Cells;
 
 import android.app.Activity;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -33,6 +34,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AndroidUtilities;
@@ -88,6 +90,10 @@ public class DrawerProfileCell extends FrameLayout implements NotificationCenter
     private Rect destRect = new Rect();
     private Paint paint = new Paint();
     private Paint backPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private Paint ghostModeRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private ValueAnimator ghostModeRingAnimator;
+    private boolean ghostModeRingActive;
+    private float ghostModeRingProgress;
     private Integer currentColor;
     private Integer currentMoonColor;
     private SnowflakesEffect snowflakesEffect;
@@ -664,11 +670,75 @@ public class DrawerProfileCell extends FrameLayout implements NotificationCenter
         setArrowState(animated);
     }
 
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        updateGhostModeRing();
+        if (!ghostModeRingActive || avatarImageView == null) {
+            return;
+        }
+        float centerX = avatarImageView.getX() + avatarImageView.getWidth() / 2f;
+        float centerY = avatarImageView.getY() + avatarImageView.getHeight() / 2f;
+        ghostModeRingPaint.setStyle(Paint.Style.STROKE);
+        ghostModeRingPaint.setStrokeWidth(AndroidUtilities.dp(1.5f));
+        ghostModeRingPaint.setColor(ColorUtils.blendARGB(0xffff5c8d, 0xffa855f7, ghostModeRingProgress));
+        ghostModeRingPaint.setAlpha((int) (90 + ghostModeRingProgress * 90));
+        canvas.drawCircle(centerX, centerY, AndroidUtilities.dp(34 + ghostModeRingProgress * 1.5f), ghostModeRingPaint);
+    }
+
+    private void updateGhostModeRing() {
+        boolean enabled = MessagesController.getInstance(UserConfig.selectedAccount).isGhostModeEnabled();
+        if (ghostModeRingActive == enabled) {
+            return;
+        }
+        ghostModeRingActive = enabled;
+        if (ghostModeRingAnimator != null) {
+            ghostModeRingAnimator.cancel();
+            ghostModeRingAnimator = null;
+        }
+        if (enabled) {
+            startGhostModeRingAnimation();
+        } else {
+            ghostModeRingProgress = 0f;
+            invalidate();
+        }
+    }
+
+    private void startGhostModeRingAnimation() {
+        ghostModeRingAnimator = ValueAnimator.ofFloat(0f, 1f);
+        ghostModeRingAnimator.setDuration(1000);
+        ghostModeRingAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        ghostModeRingAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        ghostModeRingAnimator.addUpdateListener(animator -> {
+            ghostModeRingProgress = (float) animator.getAnimatedValue();
+            invalidate();
+        });
+        ghostModeRingAnimator.start();
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (ghostModeRingActive && ghostModeRingAnimator == null) {
+            startGhostModeRingAnimation();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (ghostModeRingAnimator != null) {
+            ghostModeRingAnimator.cancel();
+            ghostModeRingAnimator = null;
+        }
+        super.onDetachedFromWindow();
+    }
+
     private int lastAccount = -1;
     private TLRPC.User lastUser = null;
     private Drawable premiumStar = null;
     public void setUser(TLRPC.User user, boolean accounts) {
         int account = UserConfig.selectedAccount;
+        updateGhostModeRing();
         if (account != lastAccount) {
             if (lastAccount >= 0) {
                 NotificationCenter.getInstance(lastAccount).removeObserver(this, NotificationCenter.userEmojiStatusUpdated);

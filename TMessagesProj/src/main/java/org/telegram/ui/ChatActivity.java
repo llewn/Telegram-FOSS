@@ -15654,6 +15654,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         private final ChatBackgroundParticle[] chatBackgroundParticles = new ChatBackgroundParticle[CHAT_BACKGROUND_PARTICLE_COUNT];
         private long chatBackgroundLastFrame;
         private float chatBackgroundParallaxOffset;
+        private float chatBackgroundScrollVelocity;
 
         private class ChatBackgroundParticle {
             float x;
@@ -15674,13 +15675,13 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             super(context, parentLayout);
             chatBackgroundDotGlow = new RadialGradient(
                     0, 0, dp(6),
-                    new int[]{0x00EC4899, 0x66EC4899, 0x00EC4899},
+                    new int[]{0x00FF6B9D, 0x66FF6B9D, 0x00FF6B9D},
                     new float[]{0f, 0.55f, 1f},
                     Shader.TileMode.CLAMP
             );
             chatBackgroundStarGlow = new RadialGradient(
                     0, 0, dp(10),
-                    new int[]{0x00F472B6, 0x80F472B6, 0x00F472B6},
+                    new int[]{0x00FF6B9D, 0x80FF6B9D, 0x00FF6B9D},
                     new float[]{0f, 0.55f, 1f},
                     Shader.TileMode.CLAMP
             );
@@ -16105,6 +16106,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                 return;
             }
             super.onDraw(canvas);
+            canvas.drawColor(0xff0d0a10);
             drawChatBackgroundParticles(canvas);
         }
 
@@ -16120,10 +16122,9 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             chatBackgroundLastFrame = now;
             float fadeDistance = dp(20);
             if (delta > 0) {
-                chatBackgroundParallaxOffset *= (float) Math.exp(-delta * 4f);
-                if (Math.abs(chatBackgroundParallaxOffset) < 0.05f) {
-                    chatBackgroundParallaxOffset = 0;
-                }
+                chatBackgroundParallaxOffset += chatBackgroundScrollVelocity * delta;
+                chatBackgroundScrollVelocity *= (float) Math.exp(-delta * 3.5f);
+                chatBackgroundParallaxOffset %= height;
             }
 
             for (int i = 0; i < chatBackgroundParticles.length; i++) {
@@ -16133,7 +16134,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                     particle.x = chatBackgroundRandom.nextFloat() * width;
                     particle.y = chatBackgroundRandom.nextFloat() * height;
                     float angle = chatBackgroundRandom.nextFloat() * (float) (Math.PI * 2);
-                    float speed = dp(1.2f + chatBackgroundRandom.nextFloat() * 3.2f);
+                    float speed = dp(0.3f + chatBackgroundRandom.nextFloat() * 0.9f);
                     particle.velocityX = (float) Math.cos(angle) * speed;
                     particle.velocityY = (float) Math.sin(angle) * speed;
                     particle.phase = chatBackgroundRandom.nextFloat() * (float) (Math.PI * 2);
@@ -16174,7 +16175,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                     chatBackgroundGlowPaint.setAlpha(alpha);
                     canvas.drawCircle(particle.x, particleY, dp(10), chatBackgroundGlowPaint);
                     chatBackgroundParticlePaint.setStyle(Paint.Style.FILL);
-                    chatBackgroundParticlePaint.setColor(Color.argb(alpha, 236, 72, 153));
+                    chatBackgroundParticlePaint.setColor(Color.argb(alpha, 255, 107, 157));
                     float inner = particle.size * 0.22f;
                     chatBackgroundStarPath.reset();
                     chatBackgroundStarPath.moveTo(particle.x, particleY - particle.size);
@@ -16193,7 +16194,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                     chatBackgroundGlowPaint.setShader(chatBackgroundDotGlow);
                     chatBackgroundGlowPaint.setAlpha(alpha);
                     canvas.drawCircle(particle.x, particleY, dp(6), chatBackgroundGlowPaint);
-                    chatBackgroundParticlePaint.setColor(Color.argb(alpha, 244, 114, 182));
+                    chatBackgroundParticlePaint.setColor(Color.argb(alpha, 255, 107, 157));
                     canvas.drawCircle(particle.x, particleY, particle.size, chatBackgroundParticlePaint);
                 }
             }
@@ -16204,8 +16205,8 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         }
 
         void onMessageListScrolled(int dy) {
-            if (dy != 0) {
-                chatBackgroundParallaxOffset += dy * 0.12f;
+            if (Math.abs(dy) >= dp(8)) {
+                chatBackgroundScrollVelocity = Math.max(-dp(900), Math.min(dp(900), chatBackgroundScrollVelocity - dy * 5f));
                 invalidate();
             }
         }
