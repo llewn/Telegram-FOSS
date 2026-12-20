@@ -204,6 +204,7 @@ public class Theme {
 
         private RectF rect = new RectF();
         private Matrix matrix = new Matrix();
+        private Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int currentType;
         public boolean isSelected;
         private Path path;
@@ -744,12 +745,12 @@ public class Theme {
 
         public void draw(Canvas canvas, Paint paintToUse) {
             Rect bounds = getBounds();
+            Drawable background = null;
             if (paintToUse == null && gradientShader == null && overrideRoundRadius == 0 && overrideRounding <= 0) {
-                Drawable background = getBackgroundDrawable();
+                background = getBackgroundDrawable();
                 if (background != null) {
                     background.setBounds(bounds);
                     background.draw(canvas);
-                    return;
                 }
             }
 
@@ -802,11 +803,20 @@ public class Theme {
                 generatePath(path, bounds, padding, rad, smallRad, nearRad, top, drawFullBottom, drawFullTop, paintToUse != null);
             }
 
-            canvas.drawPath(path, p);
+            if (background == null) {
+                canvas.drawPath(path, p);
+            }
             if (gradientShader != null && isSelected && paintToUse == null) {
                 int color = getColor(key_chat_outBubbleGradientSelectedOverlay);
                 selectedPaint.setColor(ColorUtils.setAlphaComponent(color, (int) (Color.alpha(color) * alpha / 255f)));
                 canvas.drawPath(path, selectedPaint);
+            }
+            if (isOut && paintToUse == null) {
+                int color = getColor(key_chat_outBubbleBorder);
+                borderPaint.setColor(ColorUtils.setAlphaComponent(color, (int) (Color.alpha(color) * alpha / 255f)));
+                borderPaint.setStyle(Paint.Style.STROKE);
+                borderPaint.setStrokeWidth(dp(1));
+                canvas.drawPath(path, borderPaint);
             }
         }
 
@@ -3655,6 +3665,7 @@ public class Theme {
     //my messages bubbles
     public static final int myMessagesBubblesStartIndex = colorsCount;
     public static final int key_chat_outBubble = colorsCount++;
+    public static final int key_chat_outBubbleBorder = colorsCount++;
     public static final int key_chat_outBubbleSelected = colorsCount++;
     public static final int key_chat_outBubbleShadow = colorsCount++;
     public static final int key_chat_outBubbleGradient1 = colorsCount++;

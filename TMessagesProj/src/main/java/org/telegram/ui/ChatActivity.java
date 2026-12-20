@@ -271,6 +271,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -15640,6 +15641,24 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
 
     public class ChatActivityFragmentView extends SizeNotifierFrameLayout {
 
+        private static final int CHAT_BACKGROUND_PARTICLE_COUNT = 26;
+        private final Paint chatBackgroundParticlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path chatBackgroundStarPath = new Path();
+        private final Random chatBackgroundRandom = new Random();
+        private final ChatBackgroundParticle[] chatBackgroundParticles = new ChatBackgroundParticle[CHAT_BACKGROUND_PARTICLE_COUNT];
+        private long chatBackgroundLastFrame;
+
+        private class ChatBackgroundParticle {
+            float x;
+            float y;
+            float velocityX;
+            float velocityY;
+            float size;
+            float phase;
+            float twinkleSpeed;
+            boolean star;
+        }
+
         public ChatActivity getChatActivity() {
             return ChatActivity.this;
         }
@@ -15926,6 +15945,7 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
         @Override
         protected void onDetachedFromWindow() {
             super.onDetachedFromWindow();
+            chatBackgroundLastFrame = 0;
             adjustPanLayoutHelper.onDetach();
             if (pullingDownDrawable != null) {
                 pullingDownDrawable.onDetach();
@@ -15935,6 +15955,17 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
             AndroidUtilities.runOnUIThread(() -> {
                 ReactionsEffectOverlay.removeCurrent(true);
             });
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility == View.VISIBLE) {
+                chatBackgroundLastFrame = 0;
+                invalidate();
+            } else {
+                chatBackgroundLastFrame = 0;
+            }
         }
 
         private float x, y;
@@ -16055,6 +16086,86 @@ public class ChatActivity extends BaseFragment implements NotificationCenter.Not
                 return;
             }
             super.onDraw(canvas);
+            drawChatBackgroundParticles(canvas);
+        }
+
+        private void drawChatBackgroundParticles(Canvas canvas) {
+            int width = getWidth();
+            int height = getHeight();
+            if (width <= 0 || height <= 0) {
+                return;
+            }
+
+            long now = SystemClock.uptimeMillis();
+            float delta = chatBackgroundLastFrame == 0 ? 0 : Math.min(0.05f, (now - chatBackgroundLastFrame) / 1000f);
+            chatBackgroundLastFrame = now;
+            float fadeDistance = dp(20);
+
+            for (int i = 0; i < chatBackgroundParticles.length; i++) {
+                ChatBackgroundParticle particle = chatBackgroundParticles[i];
+                if (particle == null) {
+                    particle = new ChatBackgroundParticle();
+                    particle.x = chatBackgroundRandom.nextFloat() * width;
+                    particle.y = chatBackgroundRandom.nextFloat() * height;
+                    float angle = chatBackgroundRandom.nextFloat() * (float) (Math.PI * 2);
+                    float speed = dp(1.2f + chatBackgroundRandom.nextFloat() * 3.2f);
+                    particle.velocityX = (float) Math.cos(angle) * speed;
+                    particle.velocityY = (float) Math.sin(angle) * speed;
+                    particle.phase = chatBackgroundRandom.nextFloat() * (float) (Math.PI * 2);
+                    particle.twinkleSpeed = 0.6f + chatBackgroundRandom.nextFloat() * 1.2f;
+                    particle.star = i % 4 == 0;
+                    particle.size = dp(particle.star ? 3f + chatBackgroundRandom.nextFloat() * 2f : 2f + chatBackgroundRandom.nextFloat());
+                    chatBackgroundParticles[i] = particle;
+                }
+
+                particle.x += particle.velocityX * delta;
+                particle.y += particle.velocityY * delta;
+                if (particle.x < 0) {
+                    particle.x += width;
+                } else if (particle.x > width) {
+                    particle.x -= width;
+                }
+                if (particle.y < 0) {
+                    particle.y += height;
+                } else if (particle.y > height) {
+                    particle.y -= height;
+                }
+
+                float edgeAlpha = Math.min(1, Math.min(Math.min(particle.x, width - particle.x), Math.min(particle.y, height - particle.y)) / fadeDistance);
+                float twinkle = 0.55f + 0.45f * (float) Math.sin(now * 0.001f * particle.twinkleSpeed + particle.phase);
+                int alpha = (int) (150 * edgeAlpha * twinkle);
+                if (alpha <= 0) {
+                    continue;
+                }
+
+                if (particle.star) {
+                    chatBackgroundParticlePaint.setStyle(Paint.Style.FILL);
+                    chatBackgroundParticlePaint.setColor(Color.argb(alpha / 4, 236, 72, 153));
+                    canvas.drawCircle(particle.x, particle.y, particle.size * 1.3f, chatBackgroundParticlePaint);
+                    float inner = particle.size * 0.22f;
+                    chatBackgroundStarPath.reset();
+                    chatBackgroundStarPath.moveTo(particle.x, particle.y - particle.size);
+                    chatBackgroundStarPath.lineTo(particle.x + inner, particle.y - inner);
+                    chatBackgroundStarPath.lineTo(particle.x + particle.size, particle.y);
+                    chatBackgroundStarPath.lineTo(particle.x + inner, particle.y + inner);
+                    chatBackgroundStarPath.lineTo(particle.x, particle.y + particle.size);
+                    chatBackgroundStarPath.lineTo(particle.x - inner, particle.y + inner);
+                    chatBackgroundStarPath.lineTo(particle.x - particle.size, particle.y);
+                    chatBackgroundStarPath.lineTo(particle.x - inner, particle.y - inner);
+                    chatBackgroundStarPath.close();
+                    chatBackgroundParticlePaint.setColor(Color.argb(alpha, 236, 72, 153));
+                    canvas.drawPath(chatBackgroundStarPath, chatBackgroundParticlePaint);
+                } else {
+                    chatBackgroundParticlePaint.setColor(Color.argb(alpha / 4, 236, 72, 153));
+                    canvas.drawCircle(particle.x, particle.y, particle.size * 2, chatBackgroundParticlePaint);
+                    chatBackgroundParticlePaint.setColor(Color.argb(alpha, 244, 114, 182));
+                    canvas.drawCircle(particle.x, particle.y, particle.size, chatBackgroundParticlePaint);
+                }
+            }
+
+            if (getWindowVisibility() == View.VISIBLE && getVisibility() == View.VISIBLE) {
+                postInvalidateDelayed(50);
+            }
         }
 
         @Override

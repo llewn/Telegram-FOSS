@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - main
   workflow_dispatch:
 
 jobs:
@@ -35,5 +36,5 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Telegram-FOSS-debug
+          name: Telegraphff-debug
           path: TMessagesProj_App/build/outputs/apk/**/*.apk
