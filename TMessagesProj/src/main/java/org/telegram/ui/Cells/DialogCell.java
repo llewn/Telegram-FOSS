@@ -19,17 +19,20 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.Layout;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
@@ -351,6 +354,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     private boolean drawUnmute;
     private float dialogMutedProgress;
     private boolean hasUnmutedTopics = false;
+    private final Paint onlineRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint onlineRingGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Matrix onlineRingGlowMatrix = new Matrix();
+    private final RadialGradient onlineRingGlowGradient;
+    private boolean onlineRingStatusInitialized;
+    private boolean onlineRingWasOnline;
+    private long onlineRingFadeStart;
     private MessageObject message;
     private boolean isForum;
     private ArrayList<MessageObject> groupMessages;
@@ -365,7 +375,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     private float cornerProgress;
     private long lastUpdateTime;
-    private float onlineProgress;
     private float chatCallProgress;
     private float innerProgress;
     private int progressStage;
@@ -577,6 +586,18 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     public DialogCell(DialogsActivity fragment, Context context, boolean needCheck, boolean forceThreeLines, int account, Theme.ResourcesProvider resourcesProvider) {
         super(context);
+        onlineRingPaint.setColor(0xffEC4899);
+        onlineRingPaint.setStyle(Paint.Style.STROKE);
+        onlineRingPaint.setStrokeWidth(dp(1.8f));
+        onlineRingGlowPaint.setStyle(Paint.Style.STROKE);
+        onlineRingGlowPaint.setStrokeWidth(dp(5));
+        onlineRingGlowGradient = new RadialGradient(
+                0, 0, dp(36),
+                new int[]{0x00F472B6, 0xA0F472B6, 0x00F472B6},
+                new float[]{0f, 0.82f, 1f},
+                Shader.TileMode.CLAMP
+        );
+        onlineRingGlowPaint.setShader(onlineRingGlowGradient);
         storyParams.allowLongress = true;
         this.resourcesProvider = resourcesProvider;
         parentFragment = fragment;
@@ -597,6 +618,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
 
     public void setDialog(TLRPC.Dialog dialog, int type, int folder) {
         if (currentDialogId != dialog.id) {
+            onlineRingStatusInitialized = false;
+            onlineRingWasOnline = false;
+            onlineRingFadeStart = 0;
             if (statusDrawableAnimator != null) {
                 statusDrawableAnimator.removeAllListeners();
                 statusDrawableAnimator.cancel();
@@ -653,8 +677,6 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 user = newUser;
             }
         }
-        boolean isOnline = isOnline();
-        onlineProgress = isOnline ? 1.0f : 0.0f;
     }
 
     private boolean isOnline() {
@@ -2854,7 +2876,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 boolean continueUpdate = false;
                 if (user != null && !MessagesController.isSupportUser(user) && !user.bot && (mask & MessagesController.UPDATE_MASK_STATUS) != 0) {
                     user = MessagesController.getInstance(currentAccount).getUser(user.id);
-                    if (wasDrawnOnline != isOnline()) {
+                    boolean currentlyOnline = isOnline();
+                    if (wasDrawnOnline != currentlyOnline) {
+                        if (onlineRingStatusInitialized && onlineRingWasOnline && !currentlyOnline) {
+                            onlineRingFadeStart = SystemClock.uptimeMillis();
+                        }
                         invalidate = true;
                     }
                 }
@@ -4281,37 +4307,44 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             if (user != null && !MessagesController.isSupportUser(user) && !user.bot) {
                 boolean isOnline = isOnline();
                 wasDrawnOnline = isOnline;
-                if (isOnline || onlineProgress != 0) {
-                    int top = (int) (storyParams.originalAvatarRect.bottom - dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 6 : 8));
-                    int left;
-                    if (LocaleController.isRTL) {
-                        left = (int) (storyParams.originalAvatarRect.left + dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 10 : 6));
-                    } else {
-                        left = (int) (storyParams.originalAvatarRect.right - dp(useForceThreeLines || SharedConfig.useThreeLinesLayout ? 10 : 6));
-                    }
-
-                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_windowBackgroundWhite, resourcesProvider));
-                    canvas.drawCircle(left, top, dp(7) * onlineProgress, Theme.dialogs_onlineCirclePaint);
-                    Theme.dialogs_onlineCirclePaint.setColor(Theme.getColor(Theme.key_chats_onlineCircle, resourcesProvider));
-                    canvas.drawCircle(left, top, dp(5) * onlineProgress, Theme.dialogs_onlineCirclePaint);
-                    if (isOnline) {
-                        if (onlineProgress < 1.0f) {
-                            onlineProgress += 16f / 150.0f;
-                            if (onlineProgress > 1.0f) {
-                                onlineProgress = 1.0f;
-                            }
-                            needInvalidate = true;
+                long now = SystemClock.uptimeMillis();
+                int ringAlpha = 25;
+                if (isOnline) {
+                    onlineRingStatusInitialized = true;
+                    onlineRingWasOnline = true;
+                    onlineRingFadeStart = 0;
+                    ringAlpha = 255;
+                } else {
+                    if (!onlineRingStatusInitialized) {
+                        onlineRingStatusInitialized = true;
+                    } else if (onlineRingWasOnline) {
+                        onlineRingWasOnline = false;
+                        if (onlineRingFadeStart == 0) {
+                            onlineRingFadeStart = now;
                         }
-                    } else {
-                        if (onlineProgress > 0.0f) {
-                            onlineProgress -= 16f / 150.0f;
-                            if (onlineProgress < 0.0f) {
-                                onlineProgress = 0.0f;
-                            }
+                    }
+                    if (onlineRingFadeStart != 0) {
+                        long elapsed = now - onlineRingFadeStart;
+                        if (elapsed < 10_000) {
+                            float t = elapsed / 10_000f;
+                            ringAlpha = 25 + Math.round(230 * (1f - t * t));
                             needInvalidate = true;
+                        } else {
+                            onlineRingFadeStart = 0;
                         }
                     }
                 }
+
+                RectF avatarRect = storyParams.originalAvatarRect;
+                float centerX = avatarRect.centerX();
+                float centerY = avatarRect.centerY();
+                float avatarRadius = Math.min(avatarRect.width(), avatarRect.height()) / 2f;
+                onlineRingGlowMatrix.setTranslate(centerX, centerY);
+                onlineRingGlowGradient.setLocalMatrix(onlineRingGlowMatrix);
+                onlineRingGlowPaint.setAlpha(ringAlpha);
+                onlineRingPaint.setAlpha(ringAlpha);
+                canvas.drawCircle(centerX, centerY, avatarRadius + dp(1.2f), onlineRingGlowPaint);
+                canvas.drawCircle(centerX, centerY, avatarRadius + dp(0.9f), onlineRingPaint);
             } else if (chat != null) {
                 hasCall = chat.call_active && chat.call_not_empty;
                 if ((hasCall || chatCallProgress != 0) && rightFragmentOpenedProgress < 1f) {
