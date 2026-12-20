@@ -26,6 +26,29 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf automake libtool pkg-config cmake nasm yasm ninja-build patch
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager --install \
+            "platforms;android-33" \
+            "build-tools;33.0.0" \
+            "ndk;21.4.7075529" \
+            "cmake;3.10.2.4988404"
+          echo "NDK=$ANDROID_HOME/ndk/21.4.7075529" >> "$GITHUB_ENV"
+          echo "NINJA_PATH=$(command -v ninja)" >> "$GITHUB_ENV"
+
       - name: Create API keys
         env:
           APP_ID: ${{ secrets.APP_ID }}
@@ -37,6 +60,29 @@ jobs:
           fi
           printf 'APP_ID = %s\nAPP_HASH = %s\n' "$APP_ID" "$APP_HASH" > API_KEYS
           test -s API_KEYS
+
+      - name: Build native dependencies
+        run: |
+          test -d "$NDK"
+          if [ ! -x "$NDK/prebuilt/linux-x86_64/bin/yasm" ]; then
+            mkdir -p "$NDK/prebuilt/linux-x86_64/bin"
+            ln -s "$(command -v yasm)" "$NDK/prebuilt/linux-x86_64/bin/yasm"
+          fi
+
+          cd TMessagesProj/jni
+          ./build_libvpx_clang.sh
+          ./build_ffmpeg_clang.sh
+          ./patch_ffmpeg.sh
+          ./patch_boringssl.sh
+          ./build_boringssl.sh
+
+          for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+            test -f "ffmpeg/build/$abi/lib/libswscale.a"
+            test -f "ffmpeg/build/$abi/lib/libavcodec.a"
+            test -f "libvpx/build/$abi/lib/libvpx.a"
+            test -f "boringssl/build/$abi/ssl/libssl.a"
+            test -f "boringssl/build/$abi/crypto/libcrypto.a"
+          done
 
       - name: Build debug APK
         run: ./gradlew :TMessagesProj_App:assembleAfatDebug
