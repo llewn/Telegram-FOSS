@@ -7,6 +7,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,13 +31,34 @@ jobs:
           APP_ID: ${{ secrets.APP_ID }}
           APP_HASH: ${{ secrets.APP_HASH }}
         run: |
+          if [ -z "$APP_ID" ] || [ -z "$APP_HASH" ]; then
+            echo "::error::APP_ID and APP_HASH repository secrets must both be configured."
+            exit 1
+          fi
           printf 'APP_ID = %s\nAPP_HASH = %s\n' "$APP_ID" "$APP_HASH" > TMessagesProj/API_KEYS
 
       - name: Build debug APK
         run: ./gradlew :TMessagesProj_App:assembleAfatDebug
 
+      - name: Prepare release APK
+        run: |
+          apk_path="$(find TMessagesProj_App/build/outputs/apk -type f -name '*.apk' -print -quit)"
+          if [ -z "$apk_path" ]; then
+            echo "::error::The debug APK was not produced."
+            exit 1
+          fi
+          cp "$apk_path" Telegraphff.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Telegraphff-debug
-          path: TMessagesProj_App/build/outputs/apk/**/*.apk
+          path: Telegraphff.apk
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Telegraphff
+          files: Telegraphff.apk
+          make_latest: true
