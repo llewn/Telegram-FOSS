@@ -35,7 +35,8 @@ jobs:
             echo "::error::APP_ID and APP_HASH repository secrets must both be configured."
             exit 1
           fi
-          printf 'APP_ID = %s\nAPP_HASH = %s\n' "$APP_ID" "$APP_HASH" > TMessagesProj/API_KEYS
+          printf 'APP_ID = %s\nAPP_HASH = %s\n' "$APP_ID" "$APP_HASH" > API_KEYS
+          test -s API_KEYS
 
       - name: Build debug APK
         run: ./gradlew :TMessagesProj_App:assembleAfatDebug
